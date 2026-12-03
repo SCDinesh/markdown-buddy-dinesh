@@ -1,0 +1,196 @@
+---
+title: "Documentation: `sales_analysis.R`"
+subtitle: "Synthetic Retail Sales Summary"
+author: "Dinesh Samanthipudi Chinnikrishnan"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    highlight: tango
+    theme: flatly
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  echo    = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.align = "center"
+)
+```
+
+> **AI Assistance Declaration:** I used Claude (Anthropic, Opus 5.5) for
+> suggesting the section layout, chunk options and code-block examples in this
+> document. Prompts used: see `Appendix_AI_Prompts.md` (Step 3). I verified
+> outputs using the knitted HTML preview (R 4.6.2, rmarkdown) and the `stopifnot()`
+> cross-checks in the *Validation* sections. All final calculations are done by
+> myself through R code I ran. I am responsible for the accuracy and
+> originality of this work.
+
+# Purpose
+
+`R/sales_analysis.R` creates a **synthetic** retail sales dataset and answers
+two questions:
+
+1. Which **region** brings in the most revenue?
+2. How does revenue change **month by month** across 2025?
+
+No real or personal data is used: every record is generated with a fixed
+random seed, so the results are fully reproducible.
+
+## Inputs
+
+| Input        | Type      | Description                                   |
+|--------------|-----------|-----------------------------------------------|
+| `n`          | integer   | Number of synthetic orders (default `500`)    |
+| `seed`       | integer   | Random seed for reproducibility (default `400`) |
+
+The script reads **no external files**.
+
+## Outputs
+
+| File                          | Description                                 |
+|-------------------------------|---------------------------------------------|
+| `output/sales_data.csv`       | The full synthetic dataset (one row per order) |
+| `output/region_summary.csv`   | Orders, units, revenue and average order value by region |
+| `output/monthly_summary.csv`  | Orders and revenue by month                 |
+| `output/revenue_by_region.png`| Bar chart of total revenue by region        |
+
+## Dependencies
+
+- R **4.1 or later** (uses the native pipe `|>`)
+- `dplyr`: data manipulation
+- `ggplot2`: plotting
+- `readr`: writing CSV files
+
+```{r install, eval = FALSE}
+install.packages(c("dplyr", "ggplot2", "readr"))
+```
+
+# Walkthrough
+
+## Load packages
+
+```{r packages}
+library(dplyr)
+library(ggplot2)
+library(readr)
+```
+
+## Generate the synthetic data
+
+Each order gets a random date in 2025, a region, a product, a quantity of
+1–10 units and a unit price between \$10 and \$1,500.
+`revenue` is calculated as `units * unit_price`.
+
+```{r generate}
+generate_sales <- function(n = 500, seed = 400) {
+  set.seed(seed)
+  tibble(
+    order_id   = sprintf("ORD-%04d", seq_len(n)),
+    order_date = sample(seq(as.Date("2025-01-01"), as.Date("2025-12-31"),
+                            by = "day"), n, replace = TRUE),
+    region     = sample(c("North", "South", "East", "West"), n, replace = TRUE),
+    product    = sample(c("Laptop", "Monitor", "Keyboard", "Mouse"), n,
+                        replace = TRUE),
+    units      = sample(1:10, n, replace = TRUE),
+    unit_price = round(runif(n, min = 10, max = 1500), 2)
+  ) |>
+    mutate(revenue = units * unit_price)
+}
+
+sales <- generate_sales()
+head(sales)
+```
+
+## Validate the data
+
+The script stops with an error if any of these checks fail.
+
+```{r validate}
+stopifnot(
+  nrow(sales) == 500,
+  !anyNA(sales),
+  all(sales$units >= 1),
+  all(sales$unit_price > 0)
+)
+```
+
+## Summarise by region and month
+
+```{r summarise}
+region_summary <- sales |>
+  group_by(region) |>
+  summarise(
+    orders          = n(),
+    units_sold      = sum(units),
+    total_revenue   = sum(revenue),
+    avg_order_value = mean(revenue),
+    .groups = "drop"
+  ) |>
+  arrange(desc(total_revenue))
+
+monthly_summary <- sales |>
+  mutate(month = format(order_date, "%Y-%m")) |>
+  group_by(month) |>
+  summarise(orders = n(), total_revenue = sum(revenue), .groups = "drop") |>
+  arrange(month)
+```
+
+```{r region-table}
+knitr::kable(region_summary, digits = 2,
+             caption = "Revenue by region (synthetic data)")
+```
+
+```{r monthly-table}
+knitr::kable(monthly_summary, digits = 2,
+             caption = "Revenue by month (synthetic data)")
+```
+
+## Cross-check the totals
+
+As an independent check, both summaries must add back up to the raw total.
+
+```{r cross-check}
+stopifnot(
+  isTRUE(all.equal(sum(region_summary$total_revenue), sum(sales$revenue))),
+  isTRUE(all.equal(sum(monthly_summary$total_revenue), sum(sales$revenue))),
+  sum(region_summary$orders) == nrow(sales)
+)
+cat("Cross-check passed. Grand total revenue:",
+    format(sum(sales$revenue), big.mark = ","), "\n")
+```
+
+## Visualise
+
+```{r plot, fig.width = 7, fig.height = 4}
+ggplot(region_summary,
+       aes(x = reorder(region, total_revenue), y = total_revenue)) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(title = "Total Revenue by Region (synthetic data)",
+       x = "Region", y = "Total revenue ($)") +
+  theme_minimal()
+```
+
+# How to Run the Script
+
+From the project root in RStudio or Posit Cloud:
+
+```{r run-script, eval = FALSE}
+source("R/sales_analysis.R")
+```
+
+Or from a terminal:
+
+```bash
+Rscript R/sales_analysis.R
+```
+
+# Session Info
+
+```{r session-info}
+sessionInfo()
+```

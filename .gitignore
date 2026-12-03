@@ -1,0 +1,9 @@
+# R session files
+.Rhistory
+.RData
+.Rproj.user/
+
+# Generated outputs
+output/
+*.html
+sales_analysis_files/
